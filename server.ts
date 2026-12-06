@@ -212,6 +212,8 @@ interface DepositCheckoutOptions {
   productName: string;
   description: string;
   email?: string;
+  /** Extra details stored on the Stripe session, used in the notification email. */
+  details?: Record<string, string>;
 }
 
 async function createDepositCheckout(opts: DepositCheckoutOptions, baseUrl: string): Promise<string> {
@@ -231,6 +233,11 @@ async function createDepositCheckout(opts: DepositCheckoutOptions, baseUrl: stri
     cancel_url: `${baseUrl}${langPrefix}/book?payment=cancelled&booking=${encodeURIComponent(opts.referenceId)}`,
   };
   if (opts.email) params.customer_email = opts.email;
+  params['metadata[tour]'] = opts.productName.replace(/^Booking deposit: /, '').slice(0, 450);
+  params['metadata[lang]'] = opts.lang;
+  for (const [key, value] of Object.entries(opts.details ?? {})) {
+    if (value) params[`metadata[${key}]`] = value.slice(0, 450);
+  }
   const session = await stripeRequest('POST', 'checkout/sessions', params);
   if (typeof session.url !== 'string') throw new Error('Stripe did not return a checkout URL.');
   return session.url;
@@ -243,7 +250,144 @@ function bookingCheckoutOptions(booking: BookingRequest): DepositCheckoutOptions
     email: booking.email,
     productName: `Booking deposit: ${booking.destination}`,
     description: `Booking ${booking.id}, ${booking.guestsCount} guest(s), ${booking.arrivalDate} to ${booking.departureDate}`,
+    details: {
+      fullName: booking.fullName,
+      country: booking.country,
+      whatsapp: booking.whatsappNumber,
+      dates: `${booking.arrivalDate} – ${booking.departureDate}`,
+      guests: String(booking.guestsCount),
+      pickup: booking.pickupLocation,
+      preferredLanguage: booking.preferredLanguage,
+      message: booking.message,
+    },
   };
+}
+
+const RESEND_FROM = process.env.RESEND_FROM?.trim() || 'DISCOVER ISSYK-KUL <onboarding@resend.dev>';
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
+  );
+}
+
+async function sendResendEmail(to: string[], subject: string, html: string, replyTo?: string): Promise<void> {
+  const key = process.env.RESEND_API_KEY?.trim();
+  if (!key) throw new Error('RESEND_API_KEY is not configured.');
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: RESEND_FROM, to, subject, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
+  });
+  if (!response.ok) {
+    throw new Error(`Resend error ${response.status}: ${await response.text()}`);
+  }
+}
+
+const CUSTOMER_EMAIL_TEXT: Record<Language, { subject: string; greeting: string; body: string; ref: string; amount: string }> = {
+  en: {
+    subject: 'Your booking deposit is received – DISCOVER ISSYK-KUL',
+    greeting: 'Thank you!',
+    body: 'We have received your booking deposit. Your guide will contact you on WhatsApp or by email to confirm the details of your trip.',
+    ref: 'Booking reference',
+    amount: 'Deposit paid',
+  },
+  ru: {
+    subject: 'Депозит за бронирование получен – DISCOVER ISSYK-KUL',
+    greeting: 'Спасибо!',
+    body: 'Мы получили депозит за бронирование. Гид свяжется с вами в WhatsApp или по email, чтобы подтвердить детали поездки.',
+    ref: 'Номер брони',
+    amount: 'Оплачен депозит',
+  },
+  kg: {
+    subject: 'Брондоо депозити алынды – DISCOVER ISSYK-KUL',
+    greeting: 'Рахмат!',
+    body: 'Брондоо депозитиңиз алынды. Гид саякаттын деталдарын тактоо үчүн WhatsApp же email аркылуу байланышат.',
+    ref: 'Брондоо номери',
+    amount: 'Төлөнгөн депозит',
+  },
+};
+
+/**
+ * Sends the "deposit paid" emails once per Stripe session. The session's metadata
+ * (notified=true) is the de-duplication flag, since local storage is not shared
+ * between serverless instances.
+ */
+async function notifyDepositPaid(session: Record<string, unknown>): Promise<void> {
+  if (!process.env.RESEND_API_KEY?.trim()) return;
+  const metadata = (session.metadata ?? {}) as Record<string, string>;
+  if (metadata.notified === 'true') return;
+  const sessionId = String(session.id);
+
+  // Claim the notification first so page reloads don't send duplicates.
+  await stripeRequest('POST', `checkout/sessions/${sessionId}`, { 'metadata[notified]': 'true' });
+
+  const customer = (session.customer_details ?? {}) as { email?: string; name?: string; phone?: string };
+  const customerEmail = customer.email || (session.customer_email as string) || '';
+  const bookingId = metadata.bookingId || String(session.client_reference_id ?? '');
+  const amount =
+    typeof session.amount_total === 'number'
+      ? `${(session.amount_total / 100).toFixed(2)} ${String(session.currency ?? '').toUpperCase()}`
+      : '';
+  const lang: Language = metadata.lang === 'ru' || metadata.lang === 'kg' ? metadata.lang : 'en';
+
+  const rows: [string, string][] = [
+    ['Booking', bookingId],
+    ['Tour', metadata.tour || ''],
+    ['Deposit', amount],
+    ['Name', metadata.fullName || customer.name || ''],
+    ['Email', customerEmail],
+    ['Phone', customer.phone || ''],
+    ['WhatsApp', metadata.whatsapp || ''],
+    ['Country', metadata.country || ''],
+    ['Dates', metadata.dates || ''],
+    ['Guests', metadata.guests || ''],
+    ['Pickup', metadata.pickup || ''],
+    ['Guide language', metadata.preferredLanguage || ''],
+    ['Message', metadata.message || ''],
+    ['Stripe session', sessionId],
+  ];
+  const table = rows
+    .filter(([, v]) => v)
+    .map(
+      ([k, v]) =>
+        `<tr><td style="padding:4px 12px 4px 0;color:#555;vertical-align:top">${escapeHtml(k)}</td><td style="padding:4px 0">${escapeHtml(v)}</td></tr>`,
+    )
+    .join('');
+
+  const tasks: Promise<void>[] = [];
+  const ownerEmails = (process.env.NOTIFY_EMAIL || '')
+    .split(',')
+    .map((e) => e.trim())
+    .filter(isValidEmail);
+  if (ownerEmails.length) {
+    tasks.push(
+      sendResendEmail(
+        ownerEmails,
+        `New paid booking ${bookingId}: ${amount}`,
+        `<div style="font-family:sans-serif;font-size:14px"><h2>New deposit paid</h2><table>${table}</table></div>`,
+        customerEmail || undefined,
+      ),
+    );
+  }
+  if (customerEmail && isValidEmail(customerEmail)) {
+    const text = CUSTOMER_EMAIL_TEXT[lang];
+    tasks.push(
+      sendResendEmail(
+        [customerEmail],
+        text.subject,
+        `<div style="font-family:sans-serif;font-size:15px;line-height:1.5"><h2>${text.greeting}</h2><p>${text.body}</p>` +
+          `<p>${text.ref}: <b>${escapeHtml(bookingId)}</b><br>${text.amount}: <b>${escapeHtml(amount)}</b></p>` +
+          (metadata.tour ? `<p>${escapeHtml(metadata.tour)}</p>` : '') +
+          `<p>DISCOVER ISSYK-KUL</p></div>`,
+        ownerEmails[0],
+      ),
+    );
+  }
+  const results = await Promise.allSettled(tasks);
+  for (const r of results) {
+    if (r.status === 'rejected') console.error('Notification email failed:', r.reason);
+  }
 }
 
 function getBaseUrl(req: Request): string {
@@ -579,6 +723,13 @@ export function createApp(): express.Express {
           const bookings = [...store.bookings];
           bookings[idx] = { ...bookings[idx], paymentStatus: 'deposit_paid' };
           saveStore({ ...store, bookings });
+        }
+      }
+      if (paid) {
+        try {
+          await notifyDepositPaid(session);
+        } catch (err) {
+          console.error('Payment notification failed:', err);
         }
       }
       res.json({
