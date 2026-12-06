@@ -383,7 +383,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       subtitle:
         'Every itinerary is adapted to your travel dates, preferred pace, and group size. Quotes are shared directly after reviewing your trip details.',
       includedTitle: 'What Is Coordinated',
-      requestTour: 'Request Custom Quote',
+      requestTour: 'Book This Tour',
       durationLabel: 'Duration',
       priceLabel: 'Rate',
       filterAll: 'All Routes',
@@ -803,7 +803,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       subtitle:
         'Каждый маршрут адаптируется под ваши даты, темп и состав группы. Точная стоимость рассчитывается после обсуждения деталей.',
       includedTitle: 'Что координируется',
-      requestTour: 'Запросить расчёт',
+      requestTour: 'Забронировать тур',
       durationLabel: 'Длительность',
       priceLabel: 'Стоимость',
       filterAll: 'Все туры',
@@ -1223,7 +1223,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       subtitle:
         'Ар бир сапар сиздин датаңызга, убактыңызга жана тобуңузга ылайык түзүлөт. Так баа макулдашуудан кийин айтылат.',
       includedTitle: 'Эмнелер уюштурулат',
-      requestTour: 'Баасын суроо',
+      requestTour: 'Турду брондоо',
       durationLabel: 'Мөөнөтү',
       priceLabel: 'Баасы',
       filterAll: 'Бардык турлар',
