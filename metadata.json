@@ -1,0 +1,8 @@
+{
+  "name": "DISCOVER ISSYK-KUL",
+  "description": "Discover Kyrgyzstan with a Local Guide. Personalized tours, guest pickup, third-party transportation arrangements, and hotel accommodation assistance across Bishkek and the Issyk-Kul region.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
