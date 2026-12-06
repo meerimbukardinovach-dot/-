@@ -95,6 +95,8 @@ export function BookingPage({ lang, contact, preselectedDestination }: BookingPa
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const payNow = submitter?.value === 'pay';
 
     if (
       !fullName.trim() ||
@@ -165,6 +167,14 @@ export function BookingPage({ lang, contact, preselectedDestination }: BookingPa
       });
 
       const whatsappUrl = buildWhatsappUrl(contact.whatsappLink, whatsappMessage);
+
+      if (payNow) {
+        if (payload.checkoutUrl) {
+          window.location.href = payload.checkoutUrl;
+          return;
+        }
+        setErrorMsg(t.booking.paymentUnavailable);
+      }
 
       setResult({
         bookingId: payload.bookingId,
@@ -294,6 +304,12 @@ export function BookingPage({ lang, contact, preselectedDestination }: BookingPa
                 <div className="font-semibold text-[#B45309]">{t.booking.statusValue}</div>
               </div>
             </div>
+
+            {errorMsg && (
+              <div role="alert" className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
+                {errorMsg}
+              </div>
+            )}
 
             {result.checkoutUrl && (
               <div className="border border-[#0D7377]/30 bg-[#0D7377]/5 rounded-xl p-5 space-y-3">
@@ -547,9 +563,19 @@ export function BookingPage({ lang, contact, preselectedDestination }: BookingPa
               </label>
             </div>
 
-            <div className="pt-2">
+            <div className="pt-2 flex flex-col sm:flex-row gap-3">
               <button
                 type="submit"
+                value="pay"
+                disabled={submitting}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-lg bg-[#0F2942] hover:bg-[#1A3A5C] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>{t.booking.depositButton.replace('${amount}', formatAmount(undefined))}</span>
+              </button>
+              <button
+                type="submit"
+                value="request"
                 disabled={submitting}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-lg bg-[#0D7377] hover:bg-[#0A5C60] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
               >

@@ -182,6 +182,7 @@ export interface TranslationDictionary {
     paymentCancelled: string;
     paymentNotCompleted: string;
     backToBooking: string;
+    paymentUnavailable: string;
   };
   contact: {
     eyebrow: string;
@@ -554,6 +555,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       paymentCancelled: 'Payment was cancelled. Your booking request is saved – you can pay the deposit later or contact the guide on WhatsApp.',
       paymentNotCompleted: 'We could not confirm the payment. If you were charged, please contact the guide with your booking reference.',
       backToBooking: 'Back to booking form',
+      paymentUnavailable: 'Online payment is temporarily unavailable. Your request is saved – the guide will contact you.',
     },
     contact: {
       eyebrow: 'Direct Communication',
@@ -983,6 +985,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       paymentCancelled: 'Оплата отменена. Заявка сохранена — вы можете оплатить депозит позже или написать гиду в WhatsApp.',
       paymentNotCompleted: 'Не удалось подтвердить оплату. Если деньги списались, напишите гиду и укажите номер заявки.',
       backToBooking: 'Вернуться к форме',
+      paymentUnavailable: 'Онлайн-оплата временно недоступна. Заявка сохранена — гид свяжется с вами.',
     },
     contact: {
       eyebrow: 'Прямая связь',
@@ -1412,6 +1415,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       paymentCancelled: 'Төлөм жокко чыгарылды. Арызыңыз сакталды — депозитти кийинчерээк төлөсөңүз же гидге WhatsApp аркылуу жазсаңыз болот.',
       paymentNotCompleted: 'Төлөмдү ырастай алган жокпуз. Акча чегерилген болсо, арыз номерин көрсөтүп гидге жазыңыз.',
       backToBooking: 'Формага кайтуу',
+      paymentUnavailable: 'Онлайн төлөм убактылуу жеткиликсиз. Арызыңыз сакталды — гид сиз менен байланышат.',
     },
     contact: {
       eyebrow: 'Түз байланыш',

@@ -14,6 +14,28 @@ interface ToursPageProps {
 export function ToursPage({ lang, content, onBookTour }: ToursPageProps) {
   const t = TRANSLATIONS[lang];
   const [filterSlug, setFilterSlug] = useState<string>('all');
+  const [payingTourId, setPayingTourId] = useState<string | null>(null);
+
+  // "Book" goes straight to the Stripe deposit checkout; falls back to the booking form.
+  const handleBook = async (tourId: string, tourTitle: string) => {
+    setPayingTourId(tourId);
+    try {
+      const response = await fetch('/api/checkout/tour', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tourId, lang }),
+      });
+      const data = (await response.json()) as { checkoutUrl?: string };
+      if (response.ok && data.checkoutUrl) {
+        window.location.href = data.checkoutUrl;
+        return;
+      }
+    } catch {
+      // fall through to the booking form
+    }
+    setPayingTourId(null);
+    onBookTour(tourTitle);
+  };
 
   const filteredTours =
     filterSlug === 'all'
@@ -126,10 +148,11 @@ export function ToursPage({ lang, content, onBookTour }: ToursPageProps) {
                   <div className="flex items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => onBookTour(tour.title[lang])}
-                      className="px-4 py-2 rounded-lg bg-[#0D7377] hover:bg-[#0A5C60] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      onClick={() => handleBook(tour.id, tour.title[lang])}
+                      disabled={payingTourId !== null}
+                      className="px-4 py-2 rounded-lg bg-[#0D7377] hover:bg-[#0A5C60] disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      {t.tours.requestTour}
+                      {payingTourId === tour.id ? '…' : t.tours.requestTour}
                     </button>
                     <a
                       href={waHref}

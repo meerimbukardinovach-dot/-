@@ -206,28 +206,44 @@ async function stripeRequest(
   return data;
 }
 
-async function createDepositCheckout(
-  booking: BookingRequest,
-  baseUrl: string,
-): Promise<string> {
-  const langPrefix = `/${booking.websiteLanguage}`;
-  const session = await stripeRequest('POST', 'checkout/sessions', {
+interface DepositCheckoutOptions {
+  referenceId: string;
+  lang: Language;
+  productName: string;
+  description: string;
+  email?: string;
+}
+
+async function createDepositCheckout(opts: DepositCheckoutOptions, baseUrl: string): Promise<string> {
+  const langPrefix = `/${opts.lang}`;
+  const params: Record<string, string> = {
     mode: 'payment',
-    customer_email: booking.email,
-    client_reference_id: booking.id,
-    'metadata[bookingId]': booking.id,
-    'payment_intent_data[metadata][bookingId]': booking.id,
+    client_reference_id: opts.referenceId,
+    'metadata[bookingId]': opts.referenceId,
+    'payment_intent_data[metadata][bookingId]': opts.referenceId,
+    'phone_number_collection[enabled]': 'true',
     'line_items[0][quantity]': '1',
     'line_items[0][price_data][currency]': 'usd',
     'line_items[0][price_data][unit_amount]': String(Math.round(STRIPE_DEPOSIT_USD * 100)),
-    'line_items[0][price_data][product_data][name]': `Booking deposit: ${booking.destination}`.slice(0, 250),
-    'line_items[0][price_data][product_data][description]':
-      `Booking ${booking.id}, ${booking.guestsCount} guest(s), ${booking.arrivalDate} to ${booking.departureDate}`,
+    'line_items[0][price_data][product_data][name]': opts.productName.slice(0, 250),
+    'line_items[0][price_data][product_data][description]': opts.description.slice(0, 500),
     success_url: `${baseUrl}${langPrefix}/book?payment=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${baseUrl}${langPrefix}/book?payment=cancelled&booking=${encodeURIComponent(booking.id)}`,
-  });
+    cancel_url: `${baseUrl}${langPrefix}/book?payment=cancelled&booking=${encodeURIComponent(opts.referenceId)}`,
+  };
+  if (opts.email) params.customer_email = opts.email;
+  const session = await stripeRequest('POST', 'checkout/sessions', params);
   if (typeof session.url !== 'string') throw new Error('Stripe did not return a checkout URL.');
   return session.url;
+}
+
+function bookingCheckoutOptions(booking: BookingRequest): DepositCheckoutOptions {
+  return {
+    referenceId: booking.id,
+    lang: booking.websiteLanguage,
+    email: booking.email,
+    productName: `Booking deposit: ${booking.destination}`,
+    description: `Booking ${booking.id}, ${booking.guestsCount} guest(s), ${booking.arrivalDate} to ${booking.departureDate}`,
+  };
 }
 
 function getBaseUrl(req: Request): string {
@@ -494,7 +510,7 @@ export function createApp(): express.Express {
     let checkoutUrl: string | undefined;
     if (getStripeKey()) {
       try {
-        checkoutUrl = await createDepositCheckout(booking, getBaseUrl(req));
+        checkoutUrl = await createDepositCheckout(bookingCheckoutOptions(booking), getBaseUrl(req));
       } catch (err) {
         console.error('Stripe checkout creation failed:', err);
       }
@@ -507,6 +523,39 @@ export function createApp(): express.Express {
       checkoutUrl,
       depositAmountUsd: checkoutUrl ? STRIPE_DEPOSIT_USD : undefined,
     });
+  });
+
+  // Direct "Book" from a tour card: Stripe Checkout for the deposit, no form needed.
+  app.post('/api/checkout/tour', async (req: Request, res: Response) => {
+    const tourId = sanitizeText(req.body?.tourId, 120);
+    const langRaw = sanitizeText(req.body?.lang, 5);
+    const lang: Language = langRaw === 'ru' || langRaw === 'kg' ? langRaw : 'en';
+    const tour = store.content.tours.find((item) => item.id === tourId);
+    if (!tour) {
+      res.status(404).json({ error: 'Tour not found.' });
+      return;
+    }
+    if (!getStripeKey()) {
+      res.status(503).json({ error: 'Payments are not configured.' });
+      return;
+    }
+    const title = tour.title[lang] || tour.title.en;
+    const referenceId = `TOUR-${Date.now().toString(36).toUpperCase()}`;
+    try {
+      const checkoutUrl = await createDepositCheckout(
+        {
+          referenceId,
+          lang,
+          productName: `Booking deposit: ${title}`,
+          description: `Tour booking ${referenceId}. The remaining price is agreed with your guide.`,
+        },
+        getBaseUrl(req),
+      );
+      res.json({ checkoutUrl, referenceId, depositAmountUsd: STRIPE_DEPOSIT_USD });
+    } catch (err) {
+      console.error('Stripe tour checkout failed:', err);
+      res.status(502).json({ error: 'Could not start the payment.' });
+    }
   });
 
   app.get('/api/payments/verify', async (req: Request, res: Response) => {
