@@ -24,7 +24,10 @@ interface PersistedStore {
 }
 
 const PORT = Number(process.env.PORT) || 3000;
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+// Vercel's filesystem is read-only except /tmp (which is per-instance and not persistent).
+const DATA_DIR = process.env.VERCEL
+  ? path.resolve('/tmp', 'data')
+  : path.resolve(process.cwd(), 'data');
 const STORE_FILE = path.resolve(DATA_DIR, 'site-store.json');
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
@@ -182,7 +185,7 @@ function getBaseUrl(req: Request): string {
   return `${proto}://${host}`;
 }
 
-async function startServer(): Promise<void> {
+export function createApp(): express.Express {
   const app = express();
   app.set('trust proxy', true);
   app.use(express.json({ limit: '5mb' }));
@@ -636,6 +639,12 @@ async function startServer(): Promise<void> {
     );
   });
 
+  return app;
+}
+
+async function startServer(): Promise<void> {
+  const app = createApp();
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -656,7 +665,10 @@ async function startServer(): Promise<void> {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+// On Vercel the app is served by api/index.ts as a serverless function.
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
