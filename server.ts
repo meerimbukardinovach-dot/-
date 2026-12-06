@@ -175,6 +175,61 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+const STRIPE_DEPOSIT_USD = Number(process.env.STRIPE_DEPOSIT_USD) || 50;
+
+function getStripeKey(): string | null {
+  const key = process.env.STRIPE_SECRET_KEY?.trim();
+  return key ? key : null;
+}
+
+async function stripeRequest(
+  method: 'GET' | 'POST',
+  endpoint: string,
+  params?: Record<string, string>,
+): Promise<Record<string, unknown>> {
+  const key = getStripeKey();
+  if (!key) throw new Error('Stripe is not configured.');
+  const body = params ? new URLSearchParams(params).toString() : undefined;
+  const response = await fetch(`https://api.stripe.com/v1/${endpoint}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${key}`,
+      ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+    },
+    body,
+  });
+  const data = (await response.json()) as Record<string, unknown>;
+  if (!response.ok) {
+    const err = data.error as { message?: string } | undefined;
+    throw new Error(err?.message || `Stripe request failed (${response.status}).`);
+  }
+  return data;
+}
+
+async function createDepositCheckout(
+  booking: BookingRequest,
+  baseUrl: string,
+): Promise<string> {
+  const langPrefix = `/${booking.websiteLanguage}`;
+  const session = await stripeRequest('POST', 'checkout/sessions', {
+    mode: 'payment',
+    customer_email: booking.email,
+    client_reference_id: booking.id,
+    'metadata[bookingId]': booking.id,
+    'payment_intent_data[metadata][bookingId]': booking.id,
+    'line_items[0][quantity]': '1',
+    'line_items[0][price_data][currency]': 'usd',
+    'line_items[0][price_data][unit_amount]': String(Math.round(STRIPE_DEPOSIT_USD * 100)),
+    'line_items[0][price_data][product_data][name]': `Booking deposit: ${booking.destination}`.slice(0, 250),
+    'line_items[0][price_data][product_data][description]':
+      `Booking ${booking.id}, ${booking.guestsCount} guest(s), ${booking.arrivalDate} to ${booking.departureDate}`,
+    success_url: `${baseUrl}${langPrefix}/book?payment=success&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${baseUrl}${langPrefix}/book?payment=cancelled&booking=${encodeURIComponent(booking.id)}`,
+  });
+  if (typeof session.url !== 'string') throw new Error('Stripe did not return a checkout URL.');
+  return session.url;
+}
+
 function getBaseUrl(req: Request): string {
   const envUrl = process.env.APP_URL?.trim();
   if (envUrl && /^https?:\/\//i.test(envUrl)) {
@@ -365,7 +420,7 @@ export function createApp(): express.Express {
     res.json(store.bookings);
   });
 
-  app.post('/api/bookings', (req: Request, res: Response) => {
+  app.post('/api/bookings', async (req: Request, res: Response) => {
     const fullName = sanitizeText(req.body?.fullName, 140);
     const country = sanitizeText(req.body?.country, 120);
     const whatsappNumber = sanitizeText(req.body?.whatsappNumber, 40);
@@ -427,6 +482,7 @@ export function createApp(): express.Express {
       message,
       websiteLanguage,
       status: 'pending_guide_confirmation',
+      paymentStatus: getStripeKey() ? 'unpaid' : undefined,
       createdAt: new Date().toISOString(),
     };
 
@@ -435,11 +491,57 @@ export function createApp(): express.Express {
       bookings: [booking, ...store.bookings].slice(0, 500),
     });
 
+    let checkoutUrl: string | undefined;
+    if (getStripeKey()) {
+      try {
+        checkoutUrl = await createDepositCheckout(booking, getBaseUrl(req));
+      } catch (err) {
+        console.error('Stripe checkout creation failed:', err);
+      }
+    }
+
     res.status(201).json({
       ok: true,
       bookingId: booking.id,
       status: booking.status,
+      checkoutUrl,
+      depositAmountUsd: checkoutUrl ? STRIPE_DEPOSIT_USD : undefined,
     });
+  });
+
+  app.get('/api/payments/verify', async (req: Request, res: Response) => {
+    const sessionId = sanitizeText(req.query.session_id, 200);
+    if (!/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId)) {
+      res.status(400).json({ error: 'Invalid payment session.' });
+      return;
+    }
+    if (!getStripeKey()) {
+      res.status(503).json({ error: 'Payments are not configured.' });
+      return;
+    }
+    try {
+      const session = await stripeRequest('GET', `checkout/sessions/${sessionId}`);
+      const metadata = (session.metadata ?? {}) as Record<string, string>;
+      const bookingId = metadata.bookingId || (session.client_reference_id as string) || '';
+      const paid = session.payment_status === 'paid';
+      if (paid && bookingId) {
+        const idx = store.bookings.findIndex((b) => b.id === bookingId);
+        if (idx !== -1 && store.bookings[idx].paymentStatus !== 'deposit_paid') {
+          const bookings = [...store.bookings];
+          bookings[idx] = { ...bookings[idx], paymentStatus: 'deposit_paid' };
+          saveStore({ ...store, bookings });
+        }
+      }
+      res.json({
+        paid,
+        bookingId,
+        amount: typeof session.amount_total === 'number' ? session.amount_total / 100 : null,
+        currency: typeof session.currency === 'string' ? session.currency.toUpperCase() : null,
+      });
+    } catch (err) {
+      console.error('Stripe verification failed:', err);
+      res.status(502).json({ error: 'Could not verify the payment.' });
+    }
   });
 
   app.get('/api/inquiries', requireOwnerAuth, (_req: Request, res: Response) => {

@@ -114,6 +114,7 @@ export interface BookingRequest {
   message: string;
   websiteLanguage: Language;
   status: 'pending_guide_confirmation';
+  paymentStatus?: 'unpaid' | 'deposit_paid';
   createdAt: string;
 }
 

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Check, Copy, Info, MessageCircle } from 'lucide-react';
+import { Check, Copy, CreditCard, Info, MessageCircle } from 'lucide-react';
 import { TRANSLATIONS } from '../i18n/translations.ts';
 import type { ContactSettings, Language } from '../types.ts';
 import { buildWhatsappUrl, formatBookingWhatsappMessage } from '../utils/whatsapp.ts';
@@ -15,6 +15,23 @@ interface BookingResult {
   bookingId: string;
   whatsappMessage: string;
   whatsappUrl: string;
+  checkoutUrl?: string;
+  depositAmountUsd?: number;
+}
+
+type PaymentReturn =
+  | { state: 'verifying' }
+  | { state: 'paid'; bookingId: string; amount: number | null; currency: string | null }
+  | { state: 'not_completed' }
+  | { state: 'cancelled'; bookingId: string };
+
+function readPaymentReturn(): PaymentReturn | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const payment = params.get('payment');
+  if (payment === 'success' && params.get('session_id')) return { state: 'verifying' };
+  if (payment === 'cancelled') return { state: 'cancelled', bookingId: params.get('booking') || '' };
+  return null;
 }
 
 export function BookingPage({ lang, contact, preselectedDestination }: BookingPageProps) {
@@ -40,6 +57,35 @@ export function BookingPage({ lang, contact, preselectedDestination }: BookingPa
   const [errorMsg, setErrorMsg] = useState('');
   const [result, setResult] = useState<BookingResult | null>(null);
   const [copied, setCopied] = useState(false);
+  const [paymentReturn, setPaymentReturn] = useState<PaymentReturn | null>(readPaymentReturn);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get('session_id');
+    if (params.get('payment') !== 'success' || !sessionId) return;
+    let cancelled = false;
+    fetch(`/api/payments/verify?session_id=${encodeURIComponent(sessionId)}`)
+      .then((r) => r.json())
+      .then((data: { paid?: boolean; bookingId?: string; amount?: number | null; currency?: string | null }) => {
+        if (cancelled) return;
+        setPaymentReturn(
+          data.paid
+            ? { state: 'paid', bookingId: data.bookingId || '', amount: data.amount ?? null, currency: data.currency ?? null }
+            : { state: 'not_completed' },
+        );
+      })
+      .catch(() => !cancelled && setPaymentReturn({ state: 'not_completed' }));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const closePaymentReturn = () => {
+    setPaymentReturn(null);
+    window.history.replaceState(null, '', window.location.pathname);
+  };
+
+  const formatAmount = (amount: number | undefined | null) => `$${amount ?? 50}`;
 
   const destinationChoices = preselectedDestination &&
     !t.booking.destinationOptions.includes(preselectedDestination)
@@ -92,6 +138,8 @@ export function BookingPage({ lang, contact, preselectedDestination }: BookingPa
         ok?: boolean;
         bookingId?: string;
         error?: string;
+        checkoutUrl?: string;
+        depositAmountUsd?: number;
       };
 
       if (!response.ok || !payload.bookingId) {
@@ -122,6 +170,8 @@ export function BookingPage({ lang, contact, preselectedDestination }: BookingPa
         bookingId: payload.bookingId,
         whatsappMessage,
         whatsappUrl,
+        checkoutUrl: payload.checkoutUrl,
+        depositAmountUsd: payload.depositAmountUsd,
       });
     } catch {
       setErrorMsg(t.booking.validationError);
@@ -166,7 +216,62 @@ export function BookingPage({ lang, contact, preselectedDestination }: BookingPa
           </p>
         </div>
 
-        {result ? (
+        {paymentReturn ? (
+          <div
+            role="status"
+            className="bg-white border border-[#0F2942]/15 rounded-2xl p-6 sm:p-10 space-y-5"
+          >
+            {paymentReturn.state === 'verifying' && (
+              <p className="text-sm sm:text-base text-[#0F2942]/75">{t.booking.paymentVerifying}</p>
+            )}
+            {paymentReturn.state === 'paid' && (
+              <>
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#0F2942]">
+                  {t.booking.paymentSuccessTitle}
+                </h2>
+                <p className="text-sm sm:text-base text-[#0F2942]/75 leading-relaxed">
+                  {t.booking.paymentSuccessBody}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#FAF9F6] border border-[#0F2942]/10 rounded-xl p-4 text-sm">
+                  <div>
+                    <div className="text-xs text-[#0F2942]/60">{t.booking.referenceLabel}</div>
+                    <div className="font-mono-tabular font-semibold text-[#0F2942]">
+                      {paymentReturn.bookingId}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-[#0F2942]/60">{t.booking.statusLabel}</div>
+                    <div className="font-semibold text-[#2D5A3C]">
+                      {t.booking.paymentPaidLabel}
+                      {paymentReturn.amount !== null &&
+                        ` · ${paymentReturn.amount} ${paymentReturn.currency ?? ''}`}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+            {paymentReturn.state === 'not_completed' && (
+              <p className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">
+                {t.booking.paymentNotCompleted}
+              </p>
+            )}
+            {paymentReturn.state === 'cancelled' && (
+              <p className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
+                {t.booking.paymentCancelled}
+                {paymentReturn.bookingId && ` (${paymentReturn.bookingId})`}
+              </p>
+            )}
+            {paymentReturn.state !== 'verifying' && (
+              <button
+                type="button"
+                onClick={closePaymentReturn}
+                className="px-4 py-3 text-xs font-semibold text-[#0F2942]/70 hover:text-[#0F2942] underline underline-offset-4 cursor-pointer"
+              >
+                {t.booking.backToBooking}
+              </button>
+            )}
+          </div>
+        ) : result ? (
           <div className="bg-white border border-[#0F2942]/15 rounded-2xl p-6 sm:p-10 space-y-6">
             <div className="space-y-2">
               <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#0F2942]">
@@ -189,6 +294,21 @@ export function BookingPage({ lang, contact, preselectedDestination }: BookingPa
                 <div className="font-semibold text-[#B45309]">{t.booking.statusValue}</div>
               </div>
             </div>
+
+            {result.checkoutUrl && (
+              <div className="border border-[#0D7377]/30 bg-[#0D7377]/5 rounded-xl p-5 space-y-3">
+                <p className="text-sm text-[#0F2942]/80 leading-relaxed">
+                  {t.booking.depositNote.replace('${amount}', formatAmount(result.depositAmountUsd))}
+                </p>
+                <a
+                  href={result.checkoutUrl}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#0D7377] hover:bg-[#0A5C60] text-white text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>{t.booking.depositButton.replace('${amount}', formatAmount(result.depositAmountUsd))}</span>
+                </a>
+              </div>
+            )}
 
             <pre className="bg-[#0F2942] text-white/90 text-xs sm:text-sm rounded-xl p-5 whitespace-pre-wrap font-sans leading-relaxed">
               {result.whatsappMessage}

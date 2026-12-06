@@ -173,6 +173,15 @@ export interface TranslationDictionary {
     copiedLabel: string;
     submitAnother: string;
     validationError: string;
+    depositButton: string;
+    depositNote: string;
+    paymentVerifying: string;
+    paymentSuccessTitle: string;
+    paymentSuccessBody: string;
+    paymentPaidLabel: string;
+    paymentCancelled: string;
+    paymentNotCompleted: string;
+    backToBooking: string;
   };
   contact: {
     eyebrow: string;
@@ -536,6 +545,15 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       copiedLabel: 'Copied to clipboard',
       submitAnother: 'Prepare Another Request',
       validationError: 'Please check all required fields and make sure dates and email are valid.',
+      depositButton: 'Pay ${amount} deposit',
+      depositNote: 'Secure your booking with a ${amount} deposit via Stripe. The rest of the tour price is agreed with your guide.',
+      paymentVerifying: 'Checking your payment…',
+      paymentSuccessTitle: 'Deposit received – thank you!',
+      paymentSuccessBody: 'Your booking deposit has been paid. Your guide will contact you on WhatsApp or by email to confirm the details.',
+      paymentPaidLabel: 'Deposit paid',
+      paymentCancelled: 'Payment was cancelled. Your booking request is saved – you can pay the deposit later or contact the guide on WhatsApp.',
+      paymentNotCompleted: 'We could not confirm the payment. If you were charged, please contact the guide with your booking reference.',
+      backToBooking: 'Back to booking form',
     },
     contact: {
       eyebrow: 'Direct Communication',
@@ -956,6 +974,15 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       copiedLabel: 'Текст скопирован',
       submitAnother: 'Создать новую заявку',
       validationError: 'Пожалуйста, заполните все обязательные поля и проверьте даты и email.',
+      depositButton: 'Оплатить депозит ${amount}',
+      depositNote: 'Закрепите бронь депозитом ${amount} через Stripe. Остальная стоимость тура согласуется с гидом.',
+      paymentVerifying: 'Проверяем оплату…',
+      paymentSuccessTitle: 'Депозит получен — спасибо!',
+      paymentSuccessBody: 'Депозит за бронирование оплачен. Гид свяжется с вами в WhatsApp или по email, чтобы подтвердить детали.',
+      paymentPaidLabel: 'Депозит оплачен',
+      paymentCancelled: 'Оплата отменена. Заявка сохранена — вы можете оплатить депозит позже или написать гиду в WhatsApp.',
+      paymentNotCompleted: 'Не удалось подтвердить оплату. Если деньги списались, напишите гиду и укажите номер заявки.',
+      backToBooking: 'Вернуться к форме',
     },
     contact: {
       eyebrow: 'Прямая связь',
@@ -1376,6 +1403,15 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       copiedLabel: 'Көчүрүлдү',
       submitAnother: 'Дагы суроо жөнөтүү',
       validationError: 'Бардык милдеттүү талааларды туура толтуруңуз.',
+      depositButton: '${amount} депозит төлөө',
+      depositNote: 'Брондооңузду Stripe аркылуу ${amount} депозит менен бекитиңиз. Турдун калган баасы гид менен макулдашылат.',
+      paymentVerifying: 'Төлөм текшерилүүдө…',
+      paymentSuccessTitle: 'Депозит алынды — рахмат!',
+      paymentSuccessBody: 'Брондоо депозити төлөндү. Гид деталдарды тактоо үчүн WhatsApp же email аркылуу байланышат.',
+      paymentPaidLabel: 'Депозит төлөндү',
+      paymentCancelled: 'Төлөм жокко чыгарылды. Арызыңыз сакталды — депозитти кийинчерээк төлөсөңүз же гидге WhatsApp аркылуу жазсаңыз болот.',
+      paymentNotCompleted: 'Төлөмдү ырастай алган жокпуз. Акча чегерилген болсо, арыз номерин көрсөтүп гидге жазыңыз.',
+      backToBooking: 'Формага кайтуу',
     },
     contact: {
       eyebrow: 'Түз байланыш',
